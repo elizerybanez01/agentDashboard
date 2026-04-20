@@ -22,6 +22,12 @@ public class ApplicationDbContext : DbContext
 
     public DbSet<QaReview> QaReviews => Set<QaReview>();
 
+    public DbSet<QaEvaluationCategory> QaEvaluationCategories => Set<QaEvaluationCategory>();
+
+    public DbSet<QaEvaluationQuestion> QaEvaluationQuestions => Set<QaEvaluationQuestion>();
+
+    public DbSet<QaReviewCategoryScore> QaReviewCategoryScores => Set<QaReviewCategoryScore>();
+
     public DbSet<QaReviewQuestionScore> QaReviewQuestionScores => Set<QaReviewQuestionScore>();
 
     public DbSet<AgentReviewFeedback> AgentReviewFeedbackEntries => Set<AgentReviewFeedback>();
@@ -185,14 +191,10 @@ public class ApplicationDbContext : DbContext
             .HasMaxLength(200);
         qaReview.Property(x => x.Notes)
             .HasMaxLength(4000);
-        qaReview.Property(x => x.AccuracyAverage)
-            .HasColumnType("decimal(5,2)");
-        qaReview.Property(x => x.ToneAverage)
-            .HasColumnType("decimal(5,2)");
-        qaReview.Property(x => x.ResolutionAverage)
-            .HasColumnType("decimal(5,2)");
         qaReview.Property(x => x.OverallPercent)
             .HasColumnType("decimal(5,2)");
+        qaReview.Property(x => x.AgentUserId);
+        qaReview.Property(x => x.QaEvaluationTemplateId);
         qaReview.Property(x => x.InlineCommentsJson)
             .HasDefaultValue("{}");
         qaReview.Property(x => x.CreatedAtUtc)
@@ -200,6 +202,40 @@ public class ApplicationDbContext : DbContext
         qaReview.Property(x => x.UpdatedAtUtc)
             .IsRequired();
         qaReview.HasIndex(x => x.SupportFaqId)
+            .IsUnique();
+
+        var qaEvaluationCategory = builder.Entity<QaEvaluationCategory>();
+        qaEvaluationCategory.ToTable("QaEvaluationCategories", table => table.ExcludeFromMigrations());
+        qaEvaluationCategory.HasKey(x => x.QaEvaluationCategoryId);
+        qaEvaluationCategory.Property(x => x.Name)
+            .IsRequired()
+            .HasMaxLength(200);
+        qaEvaluationCategory.Property(x => x.WeightPercent)
+            .HasColumnType("decimal(5,2)");
+
+        var qaEvaluationQuestion = builder.Entity<QaEvaluationQuestion>();
+        qaEvaluationQuestion.ToTable("QaEvaluationQuestions", table => table.ExcludeFromMigrations());
+        qaEvaluationQuestion.HasKey(x => x.QaEvaluationQuestionId);
+        qaEvaluationQuestion.Property(x => x.QuestionKey)
+            .IsRequired()
+            .HasMaxLength(100);
+        qaEvaluationQuestion.Property(x => x.Prompt)
+            .IsRequired()
+            .HasMaxLength(4000);
+
+        var qaReviewCategoryScore = builder.Entity<QaReviewCategoryScore>();
+        qaReviewCategoryScore.ToTable("QaReviewCategoryScores", table => table.ExcludeFromMigrations());
+        qaReviewCategoryScore.HasKey(x => x.QaReviewCategoryScoreId);
+        qaReviewCategoryScore.Property(x => x.CategoryNameSnapshot)
+            .IsRequired()
+            .HasMaxLength(200);
+        qaReviewCategoryScore.Property(x => x.WeightPercentSnapshot)
+            .HasColumnType("decimal(5,2)");
+        qaReviewCategoryScore.Property(x => x.AverageScore)
+            .HasColumnType("decimal(5,2)");
+        qaReviewCategoryScore.Property(x => x.WeightedPoints)
+            .HasColumnType("decimal(5,2)");
+        qaReviewCategoryScore.HasIndex(x => new { x.QaReviewId, x.QaEvaluationCategoryId })
             .IsUnique();
 
         var agentReviewFeedback = builder.Entity<AgentReviewFeedback>();
@@ -288,6 +324,10 @@ public class ApplicationDbContext : DbContext
             .HasMaxLength(40);
         qaReviewQuestionScore.Property(x => x.Score)
             .IsRequired();
+        qaReviewQuestionScore.Property(x => x.CategoryNameSnapshot)
+            .HasMaxLength(200);
+        qaReviewQuestionScore.Property(x => x.QuestionTextSnapshot)
+            .HasMaxLength(4000);
         qaReviewQuestionScore.HasOne(x => x.Review)
             .WithMany(x => x.QuestionScores)
             .HasForeignKey(x => x.QaReviewId)

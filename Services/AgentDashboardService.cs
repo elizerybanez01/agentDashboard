@@ -207,6 +207,12 @@ public sealed class AgentDashboardService : IAgentDashboardService
         var latestSessionsBySupportFaqId = await LoadLatestSessionsBySupportFaqIdAsync(supportFaqIds, cancellationToken);
         var consumers = await LoadConsumersAsync(latestSessionsBySupportFaqId, cancellationToken);
         var meaningfulMessagesBySupportFaqId = await LoadMeaningfulMessagesBySupportFaqIdAsync(supportFaqIds, cancellationToken);
+        var categoryPointsByReviewId = await LoadCategoryPointsByReviewIdAsync(
+            agentReviews.Select(item => item.QaReviewId).Distinct().ToArray(),
+            cancellationToken);
+        var categorySummaryLabelByReviewId = await LoadCategorySummaryLabelByReviewIdAsync(
+            agentReviews.Select(item => item.QaReviewId).Distinct().ToArray(),
+            cancellationToken);
 
         var tickets = agentReviews
             .Select(review =>
@@ -221,6 +227,10 @@ public sealed class AgentDashboardService : IAgentDashboardService
                 var ratedAtUtc = review.CreatedAtUtc;
                 var resolvedAtUtc = faq.EndTime ?? faq.CreatedAt;
                 var reviewerName = ResolveReviewerName(review.ReviewerName);
+                var scoreBreakdown = ResolveCategoryPoints(review, categoryPointsByReviewId);
+                var categorySummaryLabel = categorySummaryLabelByReviewId.TryGetValue(review.QaReviewId, out var dbCategorySummaryLabel)
+                    ? dbCategorySummaryLabel
+                    : BuildFallbackCategorySummaryLabel(scoreBreakdown);
 
                 return new AgentDashboardTicketSeed(
                     review.SupportFaqId,
@@ -230,10 +240,11 @@ public sealed class AgentDashboardService : IAgentDashboardService
                     reviewerName,
                     ratedAtUtc,
                     resolvedAtUtc,
-                    Math.Round((double)((review.AccuracyAverage / 5m) * 35m), 1),
-                    Math.Round((double)((review.ToneAverage / 5m) * 35m), 1),
-                    Math.Round((double)((review.ResolutionAverage / 5m) * 30m), 1),
+                    scoreBreakdown.AccuracyPoints,
+                    scoreBreakdown.TonePoints,
+                    scoreBreakdown.ResolutionPoints,
                     Math.Round((double)review.OverallPercent, 1),
+                    categorySummaryLabel,
                     handlingSeconds,
                     faq.StartTime,
                     faq.EndTime);
@@ -322,9 +333,7 @@ public sealed class AgentDashboardService : IAgentDashboardService
                 item.ReviewerName,
                 item.RatedAtUtc.ToString("MMM dd, yyyy"),
                 item.RatedAtUtc.ToString("yyyy-MM-dd"),
-                item.AccuracyPoints,
-                item.TonePoints,
-                item.ResolutionPoints,
+                item.CategorySummaryLabel,
                 item.OverallPercent,
                 item.HandlingSeconds,
                 FormatDuration(item.HandlingSeconds),
@@ -442,12 +451,16 @@ public sealed class AgentDashboardService : IAgentDashboardService
 
         var questionScores = review is null
             ? new List<AgentDashboardQuestionScore>()
-            : review.QuestionScores
-                .OrderBy(item => Array.IndexOf(QuestionScoreOrder, item.QuestionKey))
-                .ThenBy(item => item.QaReviewQuestionScoreId)
-                .Select(item => new AgentDashboardQuestionScore(item.QuestionKey, item.Score))
-                .ToList();
+            : await BuildQuestionScoresAsync(review, cancellationToken);
+        var categoryCards = review is null
+            ? new List<AgentDashboardCategoryCard>()
+            : await BuildCategoryCardsAsync(review, cancellationToken);
         var isReviewed = review is not null;
+        var ticketScoreBreakdown = review is null
+            ? ScoreBreakdown.Empty
+            : ResolveCategoryPoints(
+                review,
+                await LoadCategoryPointsByReviewIdAsync([review.QaReviewId], cancellationToken));
 
         return new AgentDashboardTicketDetail(
             supportFaqId,
@@ -463,9 +476,9 @@ public sealed class AgentDashboardService : IAgentDashboardService
             isReviewed
                 ? string.IsNullOrWhiteSpace(review!.Notes) ? "No QA notes were recorded for this review." : review.Notes.Trim()
                 : "This resolved ticket is still pending QA review.",
-            isReviewed ? Math.Round((double)((review!.AccuracyAverage / 5m) * 35m), 1) : 0,
-            isReviewed ? Math.Round((double)((review!.ToneAverage / 5m) * 35m), 1) : 0,
-            isReviewed ? Math.Round((double)((review!.ResolutionAverage / 5m) * 30m), 1) : 0,
+            ticketScoreBreakdown.AccuracyPoints,
+            ticketScoreBreakdown.TonePoints,
+            ticketScoreBreakdown.ResolutionPoints,
             isReviewed ? Math.Round((double)review!.OverallPercent, 1) : 0,
             handlingSeconds,
             FormatDuration(handlingSeconds),
@@ -474,6 +487,7 @@ public sealed class AgentDashboardService : IAgentDashboardService
             feedback?.Notes ?? string.Empty,
             isReviewed && feedback?.Acknowledged == true,
             isReviewed ? FormatAcknowledgedLabel(feedback?.AcknowledgedAtUtc, feedback?.Acknowledged ?? false) : "Not available until reviewed",
+            categoryCards,
             questionScores,
             messageItems);
     }
@@ -1178,10 +1192,31 @@ public sealed class AgentDashboardService : IAgentDashboardService
             item.ReviewerName,
             item.RatedAtUtc.ToString("MMM dd, yyyy"),
             item.OverallPercent.ToString("0.0"),
-            item.AccuracyPoints.ToString("0.0"),
-            item.TonePoints.ToString("0.0"),
-            item.ResolutionPoints.ToString("0.0"))
+            item.CategorySummaryLabel)
             .ToLowerInvariant();
+    }
+
+    private static string BuildFallbackCategorySummaryLabel(ScoreBreakdown scoreBreakdown)
+    {
+        var parts = new List<string>();
+        if (scoreBreakdown.AccuracyPoints > 0)
+        {
+            parts.Add($"Accuracy {scoreBreakdown.AccuracyPoints:0.0}");
+        }
+
+        if (scoreBreakdown.TonePoints > 0)
+        {
+            parts.Add($"Tone/Empathy {scoreBreakdown.TonePoints:0.0}");
+        }
+
+        if (scoreBreakdown.ResolutionPoints > 0)
+        {
+            parts.Add($"Resolution {scoreBreakdown.ResolutionPoints:0.0}");
+        }
+
+        return parts.Count == 0
+            ? "No category scores recorded"
+            : string.Join(" • ", parts);
     }
 
     private static string BuildResolvedSearchText(
@@ -1240,6 +1275,228 @@ public sealed class AgentDashboardService : IAgentDashboardService
             .ToLowerInvariant();
     }
 
+    private async Task<IReadOnlyDictionary<int, ScoreBreakdown>> LoadCategoryPointsByReviewIdAsync(
+        IReadOnlyCollection<int> reviewIds,
+        CancellationToken cancellationToken)
+    {
+        if (reviewIds.Count == 0)
+        {
+            return new Dictionary<int, ScoreBreakdown>();
+        }
+
+        var categoryScores = await _dbContext.QaReviewCategoryScores
+            .AsNoTracking()
+            .Where(item => reviewIds.Contains(item.QaReviewId))
+            .OrderBy(item => item.DisplayOrder)
+            .ThenBy(item => item.QaReviewCategoryScoreId)
+            .ToListAsync(cancellationToken);
+
+        return categoryScores
+            .GroupBy(item => item.QaReviewId)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var accuracyPoints = 0d;
+                    var tonePoints = 0d;
+                    var resolutionPoints = 0d;
+
+                    foreach (var item in group)
+                    {
+                        var weightedPoints = Math.Round((double)item.WeightedPoints, 1);
+                        switch (NormalizeCategoryName(item.CategoryNameSnapshot))
+                        {
+                            case "accuracy":
+                                accuracyPoints = weightedPoints;
+                                break;
+                            case "tone":
+                            case "empathy":
+                                tonePoints = weightedPoints;
+                                break;
+                            case "resolution":
+                                resolutionPoints = weightedPoints;
+                                break;
+                        }
+                    }
+
+                    return new ScoreBreakdown(accuracyPoints, tonePoints, resolutionPoints);
+                });
+    }
+
+    private async Task<IReadOnlyDictionary<int, string>> LoadCategorySummaryLabelByReviewIdAsync(
+        IReadOnlyCollection<int> reviewIds,
+        CancellationToken cancellationToken)
+    {
+        if (reviewIds.Count == 0)
+        {
+            return new Dictionary<int, string>();
+        }
+
+        var categoryScores = await _dbContext.QaReviewCategoryScores
+            .AsNoTracking()
+            .Where(item => reviewIds.Contains(item.QaReviewId))
+            .OrderBy(item => item.DisplayOrder)
+            .ThenBy(item => item.QaReviewCategoryScoreId)
+            .ToListAsync(cancellationToken);
+
+        return categoryScores
+            .GroupBy(item => item.QaReviewId)
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var parts = group
+                        .Select(item =>
+                        {
+                            var categoryTitle = string.IsNullOrWhiteSpace(item.CategoryNameSnapshot)
+                                ? "Category"
+                                : item.CategoryNameSnapshot.Trim();
+                            var weightedPoints = Math.Round((double)item.WeightedPoints, 1);
+                            return $"{categoryTitle} {weightedPoints:0.0}";
+                        })
+                        .ToList();
+
+                    return parts.Count == 0
+                        ? "No category scores recorded"
+                        : string.Join(" • ", parts);
+                });
+    }
+
+    private async Task<List<AgentDashboardCategoryCard>> BuildCategoryCardsAsync(QaReview review, CancellationToken cancellationToken)
+    {
+        var categoryScores = await _dbContext.QaReviewCategoryScores
+            .AsNoTracking()
+            .Where(item => item.QaReviewId == review.QaReviewId)
+            .OrderBy(item => item.DisplayOrder)
+            .ThenBy(item => item.QaReviewCategoryScoreId)
+            .ToListAsync(cancellationToken);
+
+        if (categoryScores.Count > 0)
+        {
+            return categoryScores
+                .Select(item => new AgentDashboardCategoryCard(
+                    string.IsNullOrWhiteSpace(item.CategoryNameSnapshot) ? "Category" : item.CategoryNameSnapshot.Trim(),
+                    Math.Round((double)item.WeightPercentSnapshot, 1),
+                    Math.Round((double)item.WeightedPoints, 1),
+                    item.DisplayOrder))
+                .ToList();
+        }
+
+        var scoreBreakdown = ResolveCategoryPoints(
+            review,
+            await LoadCategoryPointsByReviewIdAsync([review.QaReviewId], cancellationToken));
+
+        return new List<AgentDashboardCategoryCard>
+        {
+            new("Accuracy", 35d, scoreBreakdown.AccuracyPoints, 1),
+            new("Tone / Empathy", 35d, scoreBreakdown.TonePoints, 2),
+            new("Resolution", 30d, scoreBreakdown.ResolutionPoints, 3)
+        }
+        .Where(item => item.ScorePoints > 0)
+        .ToList();
+    }
+
+    private static ScoreBreakdown ResolveCategoryPoints(
+        QaReview review,
+        IReadOnlyDictionary<int, ScoreBreakdown> categoryPointsByReviewId)
+    {
+        if (categoryPointsByReviewId.TryGetValue(review.QaReviewId, out var scoreBreakdown))
+        {
+            return scoreBreakdown;
+        }
+
+        if (review.QuestionScores.Count == 0)
+        {
+            return ScoreBreakdown.Empty;
+        }
+
+        var groupedScores = review.QuestionScores
+            .GroupBy(item => ResolveCategoryTitle(item.CategoryNameSnapshot, item.QuestionKey), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                group => NormalizeCategoryName(group.Key),
+                group =>
+                {
+                    var averageScore = group.Average(item => item.Score);
+                    var weightPercent = ResolveCategoryWeightPercent(group.First().CategoryNameSnapshot, group.First().QuestionKey);
+                    return Math.Round((averageScore / 5d) * weightPercent, 1);
+                },
+                StringComparer.OrdinalIgnoreCase);
+
+        groupedScores.TryGetValue("accuracy", out var accuracyPoints);
+        groupedScores.TryGetValue("tone", out var tonePoints);
+        if (tonePoints <= 0d)
+        {
+            groupedScores.TryGetValue("empathy", out tonePoints);
+        }
+        groupedScores.TryGetValue("resolution", out var resolutionPoints);
+
+        return new ScoreBreakdown(accuracyPoints, tonePoints, resolutionPoints);
+    }
+
+    private async Task<List<AgentDashboardQuestionScore>> BuildQuestionScoresAsync(QaReview review, CancellationToken cancellationToken)
+    {
+        var reviewScores = review.QuestionScores
+            .OrderBy(item => Array.IndexOf(QuestionScoreOrder, item.QuestionKey))
+            .ThenBy(item => item.QaReviewQuestionScoreId)
+            .ToList();
+
+        // Load category weights if template exists
+        var categoryWeightLookup = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (review.QaEvaluationTemplateId.HasValue)
+        {
+            var categories = await _dbContext.QaEvaluationCategories
+                .AsNoTracking()
+                .Where(item => item.QaEvaluationTemplateId == review.QaEvaluationTemplateId.Value)
+                .ToListAsync(cancellationToken);
+
+            foreach (var category in categories)
+            {
+                categoryWeightLookup[category.Name] = Math.Round((double)category.WeightPercent, 2);
+            }
+        }
+
+        // Group by CategoryNameSnapshot
+        var groupedByCategory = reviewScores
+            .GroupBy(item => item.CategoryNameSnapshot ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => ResolveCategoryDisplayOrder(group.Key, group.First().QuestionKey))
+            .ThenBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var result = new List<AgentDashboardQuestionScore>();
+
+        foreach (var categoryGroup in groupedByCategory)
+        {
+            var categoryName = categoryGroup.Key;
+            var categoryKey = BuildCategoryKey(categoryName);
+            var categoryWeightPercent = categoryWeightLookup.TryGetValue(categoryName, out var weight) ? weight : ResolveCategoryWeightPercent(categoryName, categoryGroup.First().QuestionKey);
+            var categoryDisplayOrder = ResolveCategoryDisplayOrder(categoryName, categoryGroup.First().QuestionKey);
+
+            var questionsInCategory = categoryGroup
+                .OrderBy(item => ResolveQuestionDisplayOrder(item.QuestionKey, item.QaReviewQuestionScoreId))
+                .ThenBy(item => item.QuestionKey, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var item in questionsInCategory)
+            {
+                var questionText = string.IsNullOrWhiteSpace(item.QuestionTextSnapshot)
+                    ? ResolveFallbackQuestionText(item.QuestionKey)
+                    : item.QuestionTextSnapshot.Trim();
+
+                result.Add(new AgentDashboardQuestionScore(
+                    questionText,
+                    item.Score,
+                    categoryKey,
+                    categoryName,
+                    categoryWeightPercent,
+                    categoryDisplayOrder,
+                    questionText,
+                    ResolveQuestionDisplayOrder(item.QuestionKey, item.QaReviewQuestionScoreId)));
+            }
+        }
+
+        return result;
+    }
+
     private static Dictionary<string, IReadOnlyList<AgentDashboardInlineComment>> ParseInlineComments(string? inlineCommentsJson)
     {
         if (string.IsNullOrWhiteSpace(inlineCommentsJson) || string.Equals(inlineCommentsJson.Trim(), "{}", StringComparison.Ordinal))
@@ -1278,6 +1535,122 @@ public sealed class AgentDashboardService : IAgentDashboardService
         }
     }
 
+    private static string ResolveFallbackQuestionText(string? questionKey)
+    {
+        var normalizedKey = questionKey?.Trim() ?? string.Empty;
+        // Remove category prefix if present (e.g., "c1_accuracy_q1" -> "accuracy_q1")
+        if (normalizedKey.Length > 2 && normalizedKey[0] == 'c' && char.IsDigit(normalizedKey[1]) && normalizedKey[2] == '_')
+        {
+            normalizedKey = normalizedKey.Substring(3);
+        }
+
+        return normalizedKey switch
+        {
+            "accuracy_q1" => "Did the agent provide correct policy or product details?",
+            "accuracy_q2" => "Did the response avoid factual errors or contradictions?",
+            "accuracy_q3" => "Were the next steps accurate and actionable?",
+            "tone_q1" => "Did the agent acknowledge the customer concern with empathy?",
+            "tone_q2" => "Was the tone respectful and professional throughout?",
+            "tone_q3" => "Did the language stay clear, calm, and customer-friendly?",
+            "resolution_q1" => "Was the core issue fully resolved?",
+            "resolution_q2" => "Did the agent provide a complete and practical solution?",
+            "resolution_q3" => "Did the agent set clear follow-up expectations when needed?",
+            _ => string.IsNullOrWhiteSpace(questionKey) ? "Question" : questionKey.Trim()
+        };
+    }
+
+    private static string ResolveCategoryTitle(string? categoryNameSnapshot, string? questionKey)
+    {
+        if (!string.IsNullOrWhiteSpace(categoryNameSnapshot))
+        {
+            return categoryNameSnapshot.Trim();
+        }
+
+        var normalizedQuestionKey = questionKey?.Trim() ?? string.Empty;
+        // Remove category prefix if present (e.g., "c1_accuracy_q1" -> "accuracy_q1")
+        if (normalizedQuestionKey.Length > 2 && normalizedQuestionKey[0] == 'c' && char.IsDigit(normalizedQuestionKey[1]) && normalizedQuestionKey[2] == '_')
+        {
+            normalizedQuestionKey = normalizedQuestionKey.Substring(3);
+        }
+
+        if (normalizedQuestionKey.StartsWith("accuracy_", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Accuracy";
+        }
+
+        if (normalizedQuestionKey.StartsWith("tone_", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Empathy";
+        }
+
+        if (normalizedQuestionKey.StartsWith("resolution_", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Resolution";
+        }
+
+        return "Detailed Scoring";
+    }
+
+    private static double ResolveCategoryWeightPercent(string? categoryNameSnapshot, string? questionKey)
+    {
+        return ResolveCategoryTitle(categoryNameSnapshot, questionKey) switch
+        {
+            "Accuracy" => 35d,
+            "Empathy" => 35d,
+            "Resolution" => 30d,
+            _ => 0d
+        };
+    }
+
+    private static int ResolveCategoryDisplayOrder(string? categoryNameSnapshot, string? questionKey)
+    {
+        return ResolveCategoryTitle(categoryNameSnapshot, questionKey) switch
+        {
+            "Accuracy" => 1,
+            "Empathy" => 2,
+            "Resolution" => 3,
+            _ => 99
+        };
+    }
+
+    private static int ResolveQuestionDisplayOrder(string? questionKey, int fallbackId)
+    {
+        var knownOrderIndex = Array.IndexOf(QuestionScoreOrder, questionKey ?? string.Empty);
+        return knownOrderIndex >= 0 ? knownOrderIndex + 1 : fallbackId;
+    }
+
+    private static string BuildCategoryKey(string? categoryTitle)
+    {
+        if (string.IsNullOrWhiteSpace(categoryTitle))
+        {
+            return "detailed-scoring";
+        }
+
+        var chars = categoryTitle
+            .Trim()
+            .ToLowerInvariant()
+            .Select(character => char.IsLetterOrDigit(character) ? character : '-')
+            .ToArray();
+        var compacted = new string(chars);
+
+        while (compacted.Contains("--", StringComparison.Ordinal))
+        {
+            compacted = compacted.Replace("--", "-", StringComparison.Ordinal);
+        }
+
+        return compacted.Trim('-');
+    }
+
+    private static string NormalizeCategoryName(string? categoryTitle)
+    {
+        var normalized = categoryTitle?.Trim().ToLowerInvariant() ?? string.Empty;
+        return normalized switch
+        {
+            "empathy" => "tone",
+            _ => normalized
+        };
+    }
+
     private static bool IsSystemQueueMessage(string? messageText)
     {
         if (string.IsNullOrWhiteSpace(messageText))
@@ -1303,6 +1676,7 @@ public sealed class AgentDashboardService : IAgentDashboardService
         double TonePoints,
         double ResolutionPoints,
         double OverallPercent,
+        string CategorySummaryLabel,
         int HandlingSeconds,
         DateTime? StartTimeUtc,
         DateTime? EndTimeUtc);
@@ -1315,6 +1689,14 @@ public sealed class AgentDashboardService : IAgentDashboardService
     private sealed record MonthlyAcwSummary(
         int AverageSeconds,
         DateTime LastUpdatedUtc);
+
+    private sealed record ScoreBreakdown(
+        double AccuracyPoints,
+        double TonePoints,
+        double ResolutionPoints)
+    {
+        public static readonly ScoreBreakdown Empty = new(0d, 0d, 0d);
+    }
 
     private sealed record AgentNameSeed(
         int UserId,

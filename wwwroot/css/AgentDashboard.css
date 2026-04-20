@@ -764,6 +764,9 @@ body.modal-open {
 .qa-modal-overlay.is-open {
     display: flex;
 }
+.qa-modal-overlay.from-notification {
+    background: rgba(0, 0, 0, 0.18);
+}
 .qa-modal-container {
     background: #ffffff;
     width: 100%;
@@ -825,6 +828,10 @@ body.modal-open {
 
 .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .summary-card { border: 0.5px solid rgba(0, 0, 0, 0.14); border-radius: 10px; background: #fafafa; padding: 11px; }
+.summary-grid-compact { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.summary-card-compact { padding: 8px 9px; border-radius: 8px; }
+.summary-card-compact .summary-label { font-size: 0.7rem; line-height: 1.2; }
+.summary-card-compact .summary-value { font-size: 0.95rem; line-height: 1.15; }
 .summary-label { font-size: .74rem; color: #666666; margin-bottom: 3px; }
 .summary-value { font-size: 1rem; font-weight: 600; color: #131212; }
 .summary-note { border: 0.5px solid rgba(0, 0, 0, 0.14); border-radius: 10px; background: #fafafa; padding: 10px; color: #333333; font-size: .85rem; line-height: 1.5;}
@@ -1106,6 +1113,7 @@ body.modal-open {
 .question-grid { display: grid; gap: 8px; }
 .question-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .question-text { font-size: .8rem; color: #222222; line-height: 1.4; }
+.question-score-caption { font-size: .74rem; color: #5f5f5f; }
 .score-radio-group { display: flex; flex-wrap: wrap; gap: 6px; }
 .score-radio-option { display: inline-flex; align-items: center; gap: 5px; border: 0.5px solid rgba(0, 0, 0, 0.18); border-radius: 999px; padding: 4px 8px; font-size: .76rem; color: #222222; background: #ffffff; cursor: default;}
 .rated-readonly { display: grid; gap: 12px; padding-bottom: 10px; }

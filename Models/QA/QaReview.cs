@@ -12,13 +12,11 @@ public sealed class QaReview
 
     public string Notes { get; set; } = string.Empty;
 
-    public decimal AccuracyAverage { get; set; }
-
-    public decimal ToneAverage { get; set; }
-
-    public decimal ResolutionAverage { get; set; }
-
     public decimal OverallPercent { get; set; }
+
+    public int? AgentUserId { get; set; }
+
+    public int? QaEvaluationTemplateId { get; set; }
 
     public bool SubmittedToAgent { get; set; }
 
@@ -33,6 +31,25 @@ public sealed class QaReview
     public ICollection<QaReviewQuestionScore> QuestionScores { get; set; } = new List<QaReviewQuestionScore>();
 }
 
+public sealed class QaReviewCategoryScore
+{
+    public int QaReviewCategoryScoreId { get; set; }
+
+    public int QaReviewId { get; set; }
+
+    public int QaEvaluationCategoryId { get; set; }
+
+    public string CategoryNameSnapshot { get; set; } = string.Empty;
+
+    public decimal WeightPercentSnapshot { get; set; }
+
+    public decimal AverageScore { get; set; }
+
+    public decimal WeightedPoints { get; set; }
+
+    public int DisplayOrder { get; set; }
+}
+
 public sealed class QaReviewQuestionScore
 {
     public int QaReviewQuestionScoreId { get; set; }
@@ -42,6 +59,12 @@ public sealed class QaReviewQuestionScore
     public string QuestionKey { get; set; } = string.Empty;
 
     public int Score { get; set; }
+
+    public string? CategoryNameSnapshot { get; set; }
+
+    public int? QaEvaluationQuestionId { get; set; }
+
+    public string? QuestionTextSnapshot { get; set; }
 
     public QaReview? Review { get; set; }
 }

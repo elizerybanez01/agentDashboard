@@ -22,6 +22,30 @@ build_property._RazorSourceGeneratorDebug =
 build_property.EffectiveAnalysisLevelStyle = 10.0
 build_property.EnableCodeStyleSeverity = 
 
+[C:/Users/User/OneDrive/Desktop/AGENT DASHBORD/build-verify-temp/Views/Agent/AgentDashboard.cshtml]
+build_metadata.AdditionalFiles.TargetPath = YnVpbGQtdmVyaWZ5LXRlbXBcVmlld3NcQWdlbnRcQWdlbnREYXNoYm9hcmQuY3NodG1s
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/User/OneDrive/Desktop/AGENT DASHBORD/build-verify-temp/Views/Login/AdminLogin.cshtml]
+build_metadata.AdditionalFiles.TargetPath = YnVpbGQtdmVyaWZ5LXRlbXBcVmlld3NcTG9naW5cQWRtaW5Mb2dpbi5jc2h0bWw=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/User/OneDrive/Desktop/AGENT DASHBORD/build-verify-temp/Views/Shared/Error.cshtml]
+build_metadata.AdditionalFiles.TargetPath = YnVpbGQtdmVyaWZ5LXRlbXBcVmlld3NcU2hhcmVkXEVycm9yLmNzaHRtbA==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/User/OneDrive/Desktop/AGENT DASHBORD/build-verify-temp/Views/Shared/_AgentLayout.cshtml]
+build_metadata.AdditionalFiles.TargetPath = YnVpbGQtdmVyaWZ5LXRlbXBcVmlld3NcU2hhcmVkXF9BZ2VudExheW91dC5jc2h0bWw=
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/User/OneDrive/Desktop/AGENT DASHBORD/build-verify-temp/Views/_ViewImports.cshtml]
+build_metadata.AdditionalFiles.TargetPath = YnVpbGQtdmVyaWZ5LXRlbXBcVmlld3NcX1ZpZXdJbXBvcnRzLmNzaHRtbA==
+build_metadata.AdditionalFiles.CssScope = 
+
+[C:/Users/User/OneDrive/Desktop/AGENT DASHBORD/build-verify-temp/Views/_ViewStart.cshtml]
+build_metadata.AdditionalFiles.TargetPath = YnVpbGQtdmVyaWZ5LXRlbXBcVmlld3NcX1ZpZXdTdGFydC5jc2h0bWw=
+build_metadata.AdditionalFiles.CssScope = 
+
 [C:/Users/User/OneDrive/Desktop/AGENT DASHBORD/Views/Agent/AgentDashboard.cshtml]
 build_metadata.AdditionalFiles.TargetPath = Vmlld3NcQWdlbnRcQWdlbnREYXNoYm9hcmQuY3NodG1s
 build_metadata.AdditionalFiles.CssScope = 

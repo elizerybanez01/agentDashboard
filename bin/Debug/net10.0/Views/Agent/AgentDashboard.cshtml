@@ -256,20 +256,7 @@
                         </header>
 
                         <div class="rate-body">
-                            <div id="modal-rating-summary" class="summary-grid" hidden>
-                                <div class="summary-card">
-                                    <div class="summary-label">Accuracy (35%)</div>
-                                    <div id="modal-accuracy" class="summary-value"><strong>0.0 / 35</strong></div>
-                                </div>
-                                <div class="summary-card">
-                                    <div class="summary-label">Empathy (35%)</div>
-                                    <div id="modal-tone" class="summary-value"><strong>0.0 / 35</strong></div>
-                                </div>
-                                <div class="summary-card">
-                                    <div class="summary-label">Resolution (30%)</div>
-                                    <div id="modal-resolution" class="summary-value"><strong>0.0 / 30</strong></div>
-                                </div>
-                            </div>
+                            <div id="modal-rating-summary" class="summary-grid summary-grid-compact" hidden></div>
 
                             <div id="modal-rating-overall" class="summary-card" hidden>
                                 <div class="summary-label" id="modal-overall-label">Overall weighted score</div>
@@ -371,24 +358,6 @@
             const initialTicketIdParam = new URLSearchParams(window.location.search).get('ticketId');
             const ratedPagination = document.getElementById('rated-pagination');
             const dashboardRefreshIntervalMs = 5000;
-
-            const questionTextByKey = {
-                accuracy_q1: 'Did the agent provide correct policy or product details?',
-                accuracy_q2: 'Did the response avoid factual errors or contradictions?',
-                accuracy_q3: 'Were the next steps accurate and actionable?',
-                tone_q1: 'Did the agent acknowledge the customer concern with empathy?',
-                tone_q2: 'Was the tone respectful and professional throughout?',
-                tone_q3: 'Did the language stay clear, calm, and customer-friendly?',
-                resolution_q1: 'Was the core issue fully resolved?',
-                resolution_q2: 'Did the agent provide a complete and practical solution?',
-                resolution_q3: 'Did the agent set clear follow-up expectations when needed?'
-            };
-
-            const scoreGroups = [
-                { key: 'accuracy', title: 'Accuracy', weight: '35%' },
-                { key: 'tone', title: 'Empathy', weight: '35%' },
-                { key: 'resolution', title: 'Resolution', weight: '30%' }
-            ];
 
             const tabConfig = {
                 qa: {
@@ -726,7 +695,7 @@
                     const rowDate = isAcwTab ? item.acwEndDate : item.ratedAtDate;
                     const rowSubline = isAcwTab
                         ? `${item.isRated ? `QA <strong>${escapeHtml(item.reviewerName)}</strong>` : `<strong>${escapeHtml(item.ratingLabel || 'Not rated yet')}</strong>`} &middot; <strong>${escapeHtml(item.category)}</strong> &middot; ${escapeHtml(item.chatStatus)} &middot; ACW ${escapeHtml(item.acwStartLabel)} - ${escapeHtml(item.acwEndLabel)}`
-                        : `QA <strong>${escapeHtml(item.reviewerName)}</strong> on ${escapeHtml(item.ratedAtLabel)} - <strong>Accuracy ${item.accuracyPoints.toFixed(1)}/35</strong>, <strong>Empathy ${item.tonePoints.toFixed(1)}/35</strong>, <strong>Resolution ${item.resolutionPoints.toFixed(1)}/30</strong>`;
+                        : `QA <strong>${escapeHtml(item.reviewerName)}</strong> on ${escapeHtml(item.ratedAtLabel)} &middot; <strong>${escapeHtml(item.categorySummaryLabel || 'No category scores recorded')}</strong>`;
                     const rowName = `Ticket #${escapeHtml(item.supportFaqId)} - Agent: ${escapeHtml(item.agentName)} &middot; Concern from: ${escapeHtml(item.concernSourceLabel)}`;
                     const canViewDetails = !isAcwTab || !!item.canViewDetails;
                     const viewButtonAttr = canViewDetails ? '' : 'disabled title="No QA review yet"';
@@ -1020,12 +989,15 @@
                 currentDetail = null;
                 document.getElementById('modal-convo-summary').textContent = 'Loading review...';
                 document.getElementById('modal-convo-body').innerHTML = '<div class="modal-state">Loading review details...</div>';
-                document.getElementById('modal-accuracy').innerHTML = '<strong>0.0 / 35</strong>';
-                document.getElementById('modal-tone').innerHTML = '<strong>0.0 / 35</strong>';
-                document.getElementById('modal-resolution').innerHTML = '<strong>0.0 / 30</strong>';
                 document.getElementById('modal-overall').innerHTML = '<strong>0.0 / 100</strong>';
                 document.getElementById('modal-reviewed-by').textContent = 'QA: QA Reviewer';
                 document.getElementById('modal-qa-notes').textContent = 'No QA notes were recorded for this review.';
+                document.getElementById('modal-rating-summary').innerHTML = `
+                    <div class="summary-card summary-card-compact">
+                        <div class="summary-label">Category score</div>
+                        <div class="summary-value"><strong>0.0 / 100</strong></div>
+                    </div>
+                `;
                 modalAgentNotes.value = '';
                 modalAgentNotes.disabled = true;
                 modalSaveNotesBtn.disabled = true;
@@ -1127,40 +1099,78 @@
             }
 
             function renderBreakdown(questionScores) {
-                const grouped = {
-                    accuracy: [],
-                    tone: [],
-                    resolution: []
-                };
+                const groupedMap = new Map();
 
                 (questionScores || []).forEach(score => {
-                    if (score.questionKey.indexOf('accuracy_') === 0) grouped.accuracy.push(score);
-                    else if (score.questionKey.indexOf('tone_') === 0) grouped.tone.push(score);
-                    else if (score.questionKey.indexOf('resolution_') === 0) grouped.resolution.push(score);
+                    const categoryKey = score.categoryKey || 'detailed-scoring';
+                    if (!groupedMap.has(categoryKey)) {
+                        groupedMap.set(categoryKey, {
+                            key: categoryKey,
+                            title: score.categoryTitle || 'Detailed Scoring',
+                            weight: Number.isFinite(score.categoryWeightPercent) && score.categoryWeightPercent > 0
+                                ? score.categoryWeightPercent.toFixed(0) + '%'
+                                : '',
+                            order: Number.isFinite(score.categoryDisplayOrder) ? score.categoryDisplayOrder : 999,
+                            items: []
+                        });
+                    }
+
+                    groupedMap.get(categoryKey).items.push(score);
                 });
 
-                const html = scoreGroups.map(group => {
-                    const items = grouped[group.key] || [];
+                const groups = Array.from(groupedMap.values())
+                    .sort(function (left, right) {
+                        if (left.order !== right.order) return left.order - right.order;
+                        return left.title.localeCompare(right.title);
+                    });
+
+                if (!groups.length) {
+                    return `
+                            <section class="category-block">
+                                <div class="category-head">
+                                    <div class="category-title">Detailed Scoring</div>
+                                </div>
+                                <div class="question-grid"><div class="question-text">No detailed question scores were recorded.</div></div>
+                            </section>
+                        `;
+                }
+
+                const html = groups.map(group => {
+                    const items = (group.items || []).slice().sort(function (left, right) {
+                        if (left.questionDisplayOrder !== right.questionDisplayOrder) {
+                            return left.questionDisplayOrder - right.questionDisplayOrder;
+                        }
+
+                        return (left.questionText || left.questionKey || '').localeCompare(right.questionText || right.questionKey || '');
+                    });
                     const rows = items.map(score => {
+                        const isScored = score.score >= 1 && score.score <= 5;
                         const options = [1, 2, 3, 4, 5].map(value => `
                                 <label class="score-radio-option">
-                                    <input type="radio" disabled ${score.score === value ? 'checked' : ''} />
+                                    <input type="radio" disabled ${isScored && score.score === value ? 'checked' : ''} />
                                     <span>${value}</span>
                                 </label>
                             `).join('');
+                        const scoreState = isScored
+                            ? `<div class="question-score-caption">Selected score: ${escapeHtml(String(score.score))} / 5</div>`
+                            : '<div class="question-score-caption">Not scored</div>';
 
                         return `
                                 <div class="question-row">
-                                    <div class="question-text">${escapeHtml(questionTextByKey[score.questionKey] || score.questionKey)}</div>
+                                    <div class="question-text">${escapeHtml(score.questionText || score.questionKey || 'Question')}</div>
                                     <div class="score-radio-group">${options}</div>
+                                    ${scoreState}
                                 </div>
                             `;
                     }).join('');
+                    const title = group.weight
+                        ? `${group.title} (${group.weight})`
+                        : group.title;
 
                     return `
                             <section class="category-block">
                                 <div class="category-head">
-                                    <div class="category-title">${escapeHtml(group.title)} (${escapeHtml(group.weight)})</div>
+                                    <div class="category-title">${escapeHtml(title)}</div>
                                 </div>
                                 <div class="question-grid">${rows || '<div class="question-text">No detailed question scores were recorded.</div>'}</div>
                             </section>
@@ -1168,6 +1178,41 @@
                 }).join('');
 
                 return html;
+            }
+
+            function buildModalSummaryCards(detail) {
+                const groups = Array.from(detail.categoryCards || [])
+                    .sort(function (left, right) {
+                        if (left.displayOrder !== right.displayOrder) return left.displayOrder - right.displayOrder;
+                        return (left.categoryTitle || '').localeCompare(right.categoryTitle || '');
+                    });
+
+                if (groups.length) {
+                    return groups.map(group => {
+                        const weightPercent = Number.isFinite(group.weightPercent) ? group.weightPercent : 0;
+                        const scorePoints = Number.isFinite(group.scorePoints) ? group.scorePoints : 0;
+                        const label = weightPercent > 0
+                            ? `${group.categoryTitle} (${weightPercent.toFixed(0)}%)`
+                            : group.categoryTitle;
+                        const denominator = weightPercent > 0
+                            ? weightPercent.toFixed(0)
+                            : '0';
+
+                        return `
+                                <div class="summary-card summary-card-compact">
+                                    <div class="summary-label">${escapeHtml(label)}</div>
+                                    <div class="summary-value"><strong>${scorePoints.toFixed(1)} / ${escapeHtml(denominator)}</strong></div>
+                                </div>
+                            `;
+                    }).join('');
+                }
+
+                return `
+                        <div class="summary-card summary-card-compact">
+                            <div class="summary-label">Category score</div>
+                            <div class="summary-value"><strong>${detail.overallPercent.toFixed(1)} / 100</strong></div>
+                        </div>
+                    `;
             }
 
             function renderModal(detail, summaryItem, options) {
@@ -1183,9 +1228,7 @@
                 currentDetail = detail;
                 document.getElementById('modal-convo-summary').textContent = 'Agent: ' + detail.agentName + ' - Ticket #' + detail.supportFaqId + ' - Concern from: ' + detail.concernSourceLabel;
                 document.getElementById('modal-convo-body').innerHTML = renderConversation(detail.messages || []);
-                document.getElementById('modal-accuracy').innerHTML = '<strong>' + detail.accuracyPoints.toFixed(1) + ' / 35</strong>';
-                document.getElementById('modal-tone').innerHTML = '<strong>' + detail.tonePoints.toFixed(1) + ' / 35</strong>';
-                document.getElementById('modal-resolution').innerHTML = '<strong>' + detail.resolutionPoints.toFixed(1) + ' / 30</strong>';
+                document.getElementById('modal-rating-summary').innerHTML = buildModalSummaryCards(detail);
                 document.getElementById('modal-reviewed-by').textContent = detail.isReviewed ? 'QA: ' + detail.reviewerName : detail.reviewStateLabel;
                 document.getElementById('modal-qa-notes').innerHTML = escapeWithBreaks(detail.qaNotes);
                 document.getElementById('modal-rating-breakdown').innerHTML = renderBreakdown(detail.questionScores || []);
@@ -1201,21 +1244,17 @@
                     modalAcknowledgeBtn.disabled = true;
                 }
                 if (modalReviewBadge) {
-                    modalReviewBadge.textContent = detail.reviewStateLabel;
+                    modalReviewBadge.textContent = detail.isReviewed
+                        ? detail.reviewStateLabel + ' • ' + detail.overallPercent.toFixed(1) + ' / 100'
+                        : detail.reviewStateLabel;
                     modalReviewBadge.className = detail.isReviewed ? 'rated-badge' : 'rated-badge pending';
                 }
 
                 if (!detail.isReviewed) {
                     document.getElementById('modal-overall').innerHTML = '<strong>Pending QA review</strong>';
                     setRatingVisibility(false);
-                } else if (currentTab === 'qa') {
-                    document.getElementById('modal-overall').innerHTML = '<strong>' + detail.overallPercent.toFixed(1) + ' / 100</strong>';
-                } else if (currentTab === 'acw') {
-                    const acwLabel = summaryItem && summaryItem.acwLabel ? summaryItem.acwLabel : '0mins 0secs';
-                    document.getElementById('modal-overall').innerHTML = '<strong>' + escapeHtml(acwLabel) + '</strong>';
                 } else {
-                    const handlingLabel = detail.handlingLabel || (summaryItem ? summaryItem.handlingLabel : '0mins 0secs');
-                    document.getElementById('modal-overall').innerHTML = '<strong>' + escapeHtml(handlingLabel) + '</strong>';
+                    document.getElementById('modal-overall').innerHTML = '<strong>' + detail.overallPercent.toFixed(1) + ' / 100</strong>';
                 }
 
                 if (preserveAgentNotes && preservedAgentNotes !== null) {
@@ -1301,10 +1340,12 @@
                 return result;
             }
 
-            async function openModal(item) {
+            async function openModal(item, options) {
+                const openedFromNotification = !!(options && options.fromNotification);
                 resetModalState();
                 modalNotesDirty = false;
                 syncBodyModalState(true);
+                qaModal.classList.toggle('from-notification', openedFromNotification);
                 qaModal.classList.add('is-open');
                 qaModal.setAttribute('aria-hidden', 'false');
 
@@ -1319,6 +1360,7 @@
 
             function closeModal() {
                 qaModal.classList.remove('is-open');
+                qaModal.classList.remove('from-notification');
                 qaModal.setAttribute('aria-hidden', 'true');
                 syncBodyModalState();
             }
@@ -1346,7 +1388,7 @@
                 }) || { supportFaqId: parsedTicketId };
 
                 try {
-                    await openModal(summaryItem);
+                    await openModal(summaryItem, { fromNotification: true });
                 } finally {
                     hasOpenedTicketFromQueryParam = true;
                     const url = new URL(window.location.href);

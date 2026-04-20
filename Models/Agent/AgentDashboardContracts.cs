@@ -46,9 +46,7 @@ public sealed record AgentDashboardTicketItem(
     string ReviewerName,
     string RatedAtLabel,
     string RatedAtDate,
-    double AccuracyPoints,
-    double TonePoints,
-    double ResolutionPoints,
+    string CategorySummaryLabel,
     double OverallPercent,
     int HandlingSeconds,
     string HandlingLabel,
@@ -92,6 +90,7 @@ public sealed record AgentDashboardTicketDetail(
     string AgentNotes,
     bool IsAcknowledged,
     string AcknowledgedLabel,
+    IReadOnlyList<AgentDashboardCategoryCard> CategoryCards,
     IReadOnlyList<AgentDashboardQuestionScore> QuestionScores,
     IReadOnlyList<AgentDashboardConversationMessage> Messages);
 
@@ -108,8 +107,20 @@ public sealed record AgentDashboardMutationResponse(
     string AcknowledgedLabel);
 
 public sealed record AgentDashboardQuestionScore(
-    string QuestionKey,
-    int Score);
+    string Prompt,
+    int Score,
+    string CategoryKey,
+    string CategoryTitle,
+    double CategoryWeightPercent,
+    int CategoryDisplayOrder,
+    string QuestionText,
+    int QuestionDisplayOrder);
+
+public sealed record AgentDashboardCategoryCard(
+    string CategoryTitle,
+    double WeightPercent,
+    double ScorePoints,
+    int DisplayOrder);
 
 public sealed record AgentDashboardConversationMessage(
     string MessageId,
