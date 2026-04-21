@@ -78,15 +78,147 @@
         </div>
     </div>
 
+    <div id="global-nh-loading" class="global-nh-loading" aria-hidden="true">
+        <div class="global-nh-loading-card">
+            <div class="global-nh-loading-mark" aria-label="Loading">NH</div>
+            <div class="global-nh-loading-text">Loading</div>
+        </div>
+    </div>
+
+    <div id="agent-eval-modal" class="agent-eval-modal-overlay" aria-hidden="true">
+        <div class="agent-eval-modal-card" role="dialog" aria-modal="true" aria-labelledby="agent-eval-modal-title">
+            <button class="agent-eval-modal-close" id="agent-eval-modal-close" type="button" aria-label="Close evaluation update">&times;</button>
+            <div class="agent-eval-modal-head">
+                <div>
+                    <div class="agent-eval-modal-kicker">QA Evaluation Update</div>
+                    <h3 id="agent-eval-modal-title">Evaluation changes</h3>
+                </div>
+                <div class="agent-eval-modal-template" id="agent-eval-modal-template">Template</div>
+            </div>
+            <div class="agent-eval-modal-message" id="agent-eval-modal-message">Loading evaluation details...</div>
+            <div class="agent-eval-modal-body" id="agent-eval-modal-body">
+                <div class="agent-eval-modal-empty">Loading evaluation details...</div>
+            </div>
+        </div>
+    </div>
+
     <script>
         const agentNotifEndpoint = '/Agent/api/notifications';
         const agentNotifReadAllEndpoint = '/Agent/api/notifications/read-all';
+        const agentNotifDetailEndpointBase = '/Agent/api/notifications/';
         const agentNotifRefreshIntervalMs = 5000;
         const agentNotifPreviewDurationMs = 3000;
         let agentNotifRefreshTimerId = 0;
         let agentNotifPreviewTimeoutId = 0;
         let hasLoadedAgentNotifications = false;
         let knownAgentNotificationIds = new Set();
+        let globalNhLoadingTimeoutId = 0;
+
+        function showGlobalNhLoading() {
+            var overlay = document.getElementById('global-nh-loading');
+            if (!overlay) return;
+            if (globalNhLoadingTimeoutId) {
+                window.clearTimeout(globalNhLoadingTimeoutId);
+                globalNhLoadingTimeoutId = 0;
+            }
+
+            overlay.classList.add('is-visible');
+            overlay.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('nh-loading-open');
+        }
+
+        function hideGlobalNhLoading() {
+            var overlay = document.getElementById('global-nh-loading');
+            if (!overlay) return;
+
+            overlay.classList.remove('is-visible');
+            overlay.setAttribute('aria-hidden', 'true');
+            document.body.classList.remove('nh-loading-open');
+        }
+
+        function pulseGlobalNhLoading(durationMs) {
+            showGlobalNhLoading();
+            if (globalNhLoadingTimeoutId) {
+                window.clearTimeout(globalNhLoadingTimeoutId);
+            }
+
+            globalNhLoadingTimeoutId = window.setTimeout(function () {
+                hideGlobalNhLoading();
+                globalNhLoadingTimeoutId = 0;
+            }, durationMs || 320);
+        }
+
+        window.showGlobalNhLoading = showGlobalNhLoading;
+        window.hideGlobalNhLoading = hideGlobalNhLoading;
+        window.pulseGlobalNhLoading = pulseGlobalNhLoading;
+
+        function renderEvaluationNotificationDetail(detail) {
+            var body = document.getElementById('agent-eval-modal-body');
+            var message = document.getElementById('agent-eval-modal-message');
+            var template = document.getElementById('agent-eval-modal-template');
+            if (!body || !message || !template) return;
+
+            message.textContent = detail && detail.message ? detail.message : 'Evaluation changes loaded from the database.';
+            template.textContent = detail && detail.qaEvaluationTemplateId
+                ? 'Template #' + detail.qaEvaluationTemplateId
+                : 'Current template';
+
+            var categories = detail && Array.isArray(detail.categories) ? detail.categories : [];
+            if (!categories.length) {
+                body.innerHTML = '<div class="agent-eval-modal-empty">No evaluation categories or questions were found for this update.</div>';
+                return;
+            }
+
+            body.innerHTML = categories.map(function (category) {
+                var questions = Array.isArray(category.questions) ? category.questions : [];
+                var questionHtml = questions.length
+                    ? questions.map(function (question) {
+                        return `
+                            <div class="agent-eval-question-row">
+                                <div class="agent-eval-question-prompt">${escapeHtml(question.prompt || '')}</div>
+                            </div>
+                        `;
+                    }).join('')
+                    : '<div class="agent-eval-modal-empty agent-eval-modal-empty-inline">No questions in this category.</div>';
+
+                return `
+                    <section class="agent-eval-category-card">
+                        <div class="agent-eval-category-head">
+                            <div class="agent-eval-category-title">${escapeHtml(category.name || 'Category')}</div>
+                            <div class="agent-eval-category-weight">${escapeHtml((Number(category.weightPercent || 0)).toFixed(0))}%</div>
+                        </div>
+                        <div class="agent-eval-question-list">${questionHtml}</div>
+                    </section>
+                `;
+            }).join('');
+        }
+
+        function openEvaluationNotificationModal(detail) {
+            var modal = document.getElementById('agent-eval-modal');
+            if (!modal) return;
+            renderEvaluationNotificationDetail(detail);
+            modal.classList.add('is-open');
+            modal.setAttribute('aria-hidden', 'false');
+        }
+
+        function closeEvaluationNotificationModal() {
+            var modal = document.getElementById('agent-eval-modal');
+            if (!modal) return;
+            modal.classList.remove('is-open');
+            modal.setAttribute('aria-hidden', 'true');
+        }
+
+        async function loadEvaluationNotificationDetail(notificationId) {
+            var response = await fetch(agentNotifDetailEndpointBase + notificationId + '/details', {
+                headers: { 'Accept': 'application/json' }
+            });
+
+            if (!response.ok) {
+                throw new Error('Notification detail request failed with status ' + response.status);
+            }
+
+            return response.json();
+        }
 
         function toggleProfileDropdown() {
             var dd = document.getElementById('profile-dropdown');
@@ -175,7 +307,7 @@
                     && notificationItems.some(function (item) { return !knownAgentNotificationIds.has(item.notificationId); });
 
                 if (notificationItems.length === 0) {
-                    list.innerHTML = '<div class="agent-notif-empty">No QA score notifications.</div>';
+                    list.innerHTML = '<div class="agent-notif-empty">No notifications.</div>';
                     if (dot) dot.hidden = true;
                     if (markAllButton) markAllButton.disabled = true;
                     knownAgentNotificationIds = currentNotificationIds;
@@ -185,9 +317,9 @@
 
                 list.innerHTML = notificationItems.map(function (item) {
                     return `
-                        <a class="agent-notif-item${item.isRead ? '' : ' unread'}" data-notification-id="${item.notificationId}" href="${escapeHtml(item.targetUrl || '/Agent/AgentDashboard')}">
+                        <a class="agent-notif-item${item.isRead ? '' : ' unread'}" data-notification-id="${item.notificationId}" data-opens-evaluation-popup="${item.opensEvaluationPopup ? 'true' : 'false'}" href="${escapeHtml(item.targetUrl || '/Agent/AgentDashboard')}">
                             <div class="agent-notif-body">
-                                <div class="agent-notif-category">${escapeHtml(item.category || 'QAScore')}</div>
+                                <div class="agent-notif-category">${escapeHtml(item.category || 'Notification')}</div>
                                 <div class="agent-notif-text">${escapeHtml(item.message)}</div>
                                 <div class="agent-notif-time">${escapeHtml(item.createdAtLabel)}</div>
                             </div>
@@ -266,9 +398,11 @@
         document.addEventListener('DOMContentLoaded', function () {
             const sidebar = document.getElementById('agent-sidebar');
             const trigger = document.getElementById('hamburger-trigger');
-            const notifButton = document.getElementById('agent-notif-btn');
-            const notifList = document.getElementById('agent-notif-list');
-            const notifReadAllButton = document.getElementById('agent-notif-read-all');
+                    const notifButton = document.getElementById('agent-notif-btn');
+                    const notifList = document.getElementById('agent-notif-list');
+                    const notifReadAllButton = document.getElementById('agent-notif-read-all');
+                    const evalModal = document.getElementById('agent-eval-modal');
+                    const evalModalClose = document.getElementById('agent-eval-modal-close');
 
             if (sidebar && trigger) {
                 let hideTimeout;
@@ -305,29 +439,39 @@
                 });
             }
 
-            if (notifList) {
-                notifList.addEventListener('click', async function (event) {
-                    var link = event.target.closest('.agent-notif-item');
-                    if (!link) return;
+                    if (notifList) {
+                        notifList.addEventListener('click', async function (event) {
+                            var link = event.target.closest('.agent-notif-item');
+                            if (!link) return;
 
-                    var notificationId = link.getAttribute('data-notification-id');
-                    if (!notificationId || !link.classList.contains('unread')) {
-                        return;
+                            var notificationId = link.getAttribute('data-notification-id');
+                            event.preventDefault();
+
+                            try {
+                                showGlobalNhLoading();
+                                if (notificationId && link.classList.contains('unread')) {
+                                    await postNotificationAction('/Agent/api/notifications/' + notificationId + '/read');
+                                    link.classList.remove('unread');
+                                    await loadAgentNotifications();
+                                }
+
+                                if (link.getAttribute('data-opens-evaluation-popup') === 'true' && notificationId) {
+                                    var detail = await loadEvaluationNotificationDetail(notificationId);
+                                    formatNotifState(false);
+                                    openEvaluationNotificationModal(detail);
+                                    return;
+                                }
+                            } catch (error) {
+                                console.error(error);
+                            } finally {
+                                hideGlobalNhLoading();
+                            }
+
+                            if (link.href) {
+                                window.location.href = link.href;
+                            }
+                        });
                     }
-
-                    event.preventDefault();
-
-                    try {
-                        await postNotificationAction('/Agent/api/notifications/' + notificationId + '/read');
-                        link.classList.remove('unread');
-                        await loadAgentNotifications();
-                    } catch (error) {
-                        console.error(error);
-                    } finally {
-                        window.location.href = link.href;
-                    }
-                });
-            }
 
             if (notifReadAllButton) {
                 notifReadAllButton.addEventListener('click', async function () {
@@ -345,9 +489,21 @@
                 });
             }
 
-            loadAgentNotifications();
-            startAgentNotificationAutoRefresh();
-        });
+                    loadAgentNotifications();
+                    startAgentNotificationAutoRefresh();
+
+                    if (evalModalClose) {
+                        evalModalClose.addEventListener('click', closeEvaluationNotificationModal);
+                    }
+
+                    if (evalModal) {
+                        evalModal.addEventListener('click', function (event) {
+                            if (event.target === evalModal) {
+                                closeEvaluationNotificationModal();
+                            }
+                        });
+                    }
+                });
 
         window.addEventListener('focus', function () {
             loadAgentNotifications();
@@ -356,6 +512,12 @@
         document.addEventListener('visibilitychange', function () {
             if (!document.hidden) {
                 loadAgentNotifications();
+            }
+        });
+
+        window.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                closeEvaluationNotificationModal();
             }
         });
     </script>

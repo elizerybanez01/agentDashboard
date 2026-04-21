@@ -258,11 +258,6 @@
                         <div class="rate-body">
                             <div id="modal-rating-summary" class="summary-grid summary-grid-compact" hidden></div>
 
-                            <div id="modal-rating-overall" class="summary-card" hidden>
-                                <div class="summary-label" id="modal-overall-label">Overall weighted score</div>
-                                <div id="modal-overall" class="summary-value"><strong>0.0 / 100</strong></div>
-                            </div>
-
                             <div id="modal-rating-meta" class="summary-meta" hidden>
                                 <div id="modal-reviewed-by">QA: QA Reviewer</div>
                             </div>
@@ -979,17 +974,20 @@
                 }
 
                 setResolvedRowLoading(row, true);
+                row.classList.add('is-opening');
                 closeResolvedTicketsModal();
-                openModal(JSON.parse(row.dataset.ticket)).finally(function () {
-                    setResolvedRowLoading(row, false);
-                });
+                window.setTimeout(function () {
+                    openModal(JSON.parse(row.dataset.ticket)).finally(function () {
+                        row.classList.remove('is-opening');
+                        setResolvedRowLoading(row, false);
+                    });
+                }, 140);
             }
 
             function resetModalState() {
                 currentDetail = null;
                 document.getElementById('modal-convo-summary').textContent = 'Loading review...';
                 document.getElementById('modal-convo-body').innerHTML = '<div class="modal-state">Loading review details...</div>';
-                document.getElementById('modal-overall').innerHTML = '<strong>0.0 / 100</strong>';
                 document.getElementById('modal-reviewed-by').textContent = 'QA: QA Reviewer';
                 document.getElementById('modal-qa-notes').textContent = 'No QA notes were recorded for this review.';
                 document.getElementById('modal-rating-summary').innerHTML = `
@@ -1028,7 +1026,6 @@
             function setRatingVisibility(isVisible) {
                 const sectionIds = [
                     'modal-rating-summary',
-                    'modal-rating-overall',
                     'modal-rating-meta',
                     'modal-rating-notes-wrap',
                     'modal-rating-breakdown'
@@ -1251,10 +1248,7 @@
                 }
 
                 if (!detail.isReviewed) {
-                    document.getElementById('modal-overall').innerHTML = '<strong>Pending QA review</strong>';
                     setRatingVisibility(false);
-                } else {
-                    document.getElementById('modal-overall').innerHTML = '<strong>' + detail.overallPercent.toFixed(1) + ' / 100</strong>';
                 }
 
                 if (preserveAgentNotes && preservedAgentNotes !== null) {
@@ -1342,6 +1336,9 @@
 
             async function openModal(item, options) {
                 const openedFromNotification = !!(options && options.fromNotification);
+                if (typeof window.showGlobalNhLoading === 'function') {
+                    window.showGlobalNhLoading();
+                }
                 resetModalState();
                 modalNotesDirty = false;
                 syncBodyModalState(true);
@@ -1355,6 +1352,10 @@
                 } catch (error) {
                     renderModalError(error && error.message ? error.message : 'Unable to load review details.');
                     console.error(error);
+                } finally {
+                    if (typeof window.hideGlobalNhLoading === 'function') {
+                        window.hideGlobalNhLoading();
+                    }
                 }
             }
 
@@ -1594,7 +1595,12 @@
                 const row = button.closest('.row');
                 if (!row || !row.dataset.ticket) return;
                 if (currentTab === 'acw' && row.dataset.isRated !== 'true') return;
-                openModal(JSON.parse(row.dataset.ticket));
+                row.classList.add('is-opening');
+                window.setTimeout(function () {
+                    openModal(JSON.parse(row.dataset.ticket)).finally(function () {
+                        row.classList.remove('is-opening');
+                    });
+                }, 140);
             });
             resolvedTicketList.addEventListener('click', function (event) {
                 const row = event.target.closest('.resolved-row');
@@ -1628,6 +1634,9 @@
                 modalAgentNotes.disabled = true;
 
                 try {
+                    if (typeof window.showGlobalNhLoading === 'function') {
+                        window.showGlobalNhLoading();
+                    }
                     const result = await postJson(ticketDetailEndpointBase + currentDetail.supportFaqId + '/notes', {
                         notes: modalAgentNotes.value || ''
                     });
@@ -1646,6 +1655,9 @@
                 } finally {
                     modalAgentNotes.disabled = false;
                     setButtonBusy(modalSaveNotesBtn, false);
+                    if (typeof window.hideGlobalNhLoading === 'function') {
+                        window.hideGlobalNhLoading();
+                    }
                     if (currentDetail && currentDetail.isAcknowledged) {
                         modalAcknowledgeBtn.textContent = 'Acknowledged';
                         modalAcknowledgeBtn.disabled = true;
@@ -1659,6 +1671,9 @@
                 setButtonBusy(modalAcknowledgeBtn, true, 'Saving...');
 
                 try {
+                    if (typeof window.showGlobalNhLoading === 'function') {
+                        window.showGlobalNhLoading();
+                    }
                     const result = await postJson(ticketDetailEndpointBase + currentDetail.supportFaqId + '/acknowledge');
                     currentDetail.agentNotes = result.agentNotes || currentDetail.agentNotes || '';
                     currentDetail.isAcknowledged = result.isAcknowledged;
@@ -1673,6 +1688,9 @@
                     showFeedbackStatus(error && error.message ? error.message : 'Unable to acknowledge this QA review.', 'error');
                 } finally {
                     setButtonBusy(modalAcknowledgeBtn, false);
+                    if (typeof window.hideGlobalNhLoading === 'function') {
+                        window.hideGlobalNhLoading();
+                    }
                     if (currentDetail && currentDetail.isAcknowledged) {
                         modalAcknowledgeBtn.textContent = 'Acknowledged';
                         modalAcknowledgeBtn.disabled = true;

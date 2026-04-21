@@ -979,10 +979,14 @@
                 }
 
                 setResolvedRowLoading(row, true);
+                row.classList.add('is-opening');
                 closeResolvedTicketsModal();
-                openModal(JSON.parse(row.dataset.ticket)).finally(function () {
-                    setResolvedRowLoading(row, false);
-                });
+                window.setTimeout(function () {
+                    openModal(JSON.parse(row.dataset.ticket)).finally(function () {
+                        row.classList.remove('is-opening');
+                        setResolvedRowLoading(row, false);
+                    });
+                }, 140);
             }
 
             function resetModalState() {
@@ -1342,6 +1346,9 @@
 
             async function openModal(item, options) {
                 const openedFromNotification = !!(options && options.fromNotification);
+                if (typeof window.showGlobalNhLoading === 'function') {
+                    window.showGlobalNhLoading();
+                }
                 resetModalState();
                 modalNotesDirty = false;
                 syncBodyModalState(true);
@@ -1355,6 +1362,10 @@
                 } catch (error) {
                     renderModalError(error && error.message ? error.message : 'Unable to load review details.');
                     console.error(error);
+                } finally {
+                    if (typeof window.hideGlobalNhLoading === 'function') {
+                        window.hideGlobalNhLoading();
+                    }
                 }
             }
 
@@ -1594,7 +1605,12 @@
                 const row = button.closest('.row');
                 if (!row || !row.dataset.ticket) return;
                 if (currentTab === 'acw' && row.dataset.isRated !== 'true') return;
-                openModal(JSON.parse(row.dataset.ticket));
+                row.classList.add('is-opening');
+                window.setTimeout(function () {
+                    openModal(JSON.parse(row.dataset.ticket)).finally(function () {
+                        row.classList.remove('is-opening');
+                    });
+                }, 140);
             });
             resolvedTicketList.addEventListener('click', function (event) {
                 const row = event.target.closest('.resolved-row');
@@ -1628,6 +1644,9 @@
                 modalAgentNotes.disabled = true;
 
                 try {
+                    if (typeof window.showGlobalNhLoading === 'function') {
+                        window.showGlobalNhLoading();
+                    }
                     const result = await postJson(ticketDetailEndpointBase + currentDetail.supportFaqId + '/notes', {
                         notes: modalAgentNotes.value || ''
                     });
@@ -1646,6 +1665,9 @@
                 } finally {
                     modalAgentNotes.disabled = false;
                     setButtonBusy(modalSaveNotesBtn, false);
+                    if (typeof window.hideGlobalNhLoading === 'function') {
+                        window.hideGlobalNhLoading();
+                    }
                     if (currentDetail && currentDetail.isAcknowledged) {
                         modalAcknowledgeBtn.textContent = 'Acknowledged';
                         modalAcknowledgeBtn.disabled = true;
@@ -1659,6 +1681,9 @@
                 setButtonBusy(modalAcknowledgeBtn, true, 'Saving...');
 
                 try {
+                    if (typeof window.showGlobalNhLoading === 'function') {
+                        window.showGlobalNhLoading();
+                    }
                     const result = await postJson(ticketDetailEndpointBase + currentDetail.supportFaqId + '/acknowledge');
                     currentDetail.agentNotes = result.agentNotes || currentDetail.agentNotes || '';
                     currentDetail.isAcknowledged = result.isAcknowledged;
@@ -1673,6 +1698,9 @@
                     showFeedbackStatus(error && error.message ? error.message : 'Unable to acknowledge this QA review.', 'error');
                 } finally {
                     setButtonBusy(modalAcknowledgeBtn, false);
+                    if (typeof window.hideGlobalNhLoading === 'function') {
+                        window.hideGlobalNhLoading();
+                    }
                     if (currentDetail && currentDetail.isAcknowledged) {
                         modalAcknowledgeBtn.textContent = 'Acknowledged';
                         modalAcknowledgeBtn.disabled = true;

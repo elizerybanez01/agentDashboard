@@ -7,7 +7,28 @@ public sealed record AgentNotificationItem(
     string Category,
     string CreatedAtLabel,
     int? SupportFaqId,
-    string TargetUrl);
+    string TargetUrl,
+    int? QaEvaluationTemplateId,
+    bool OpensEvaluationPopup);
+
+public sealed record AgentNotificationEvaluationDetail(
+    int NotificationId,
+    string Message,
+    int? QaEvaluationTemplateId,
+    IReadOnlyList<AgentNotificationEvaluationCategory> Categories);
+
+public sealed record AgentNotificationEvaluationCategory(
+    int QaEvaluationCategoryId,
+    string Name,
+    double WeightPercent,
+    int DisplayOrder,
+    IReadOnlyList<AgentNotificationEvaluationQuestion> Questions);
+
+public sealed record AgentNotificationEvaluationQuestion(
+    int QaEvaluationQuestionId,
+    string QuestionKey,
+    string Prompt,
+    int DisplayOrder);
 
 public sealed class AgentNotificationRecord
 {

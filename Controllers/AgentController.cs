@@ -68,18 +68,33 @@ public sealed class AgentController : Controller
         var items = await _dbContext.Notifications
             .AsNoTracking()
             .Where(item => item.RecipientId == agentUserId.Value
-                && item.Category == "QAScore")
+                && (item.Category == "QAScore" || item.Category == "QaEvaluation"))
             .OrderByDescending(item => item.CreatedAt)
             .Take(100)
             .ToListAsync(cancellationToken);
+
+        var templateIds = await _dbContext.QaEvaluationCategories
+            .AsNoTracking()
+            .Select(item => item.QaEvaluationTemplateId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var knownTemplateIds = templateIds.ToHashSet();
+        var latestTemplateId = templateIds.Count == 0 ? (int?)null : templateIds.Max();
 
         var payload = items
             .Select(item =>
             {
                 var supportFaqId = ExtractSupportFaqId(item.Message);
-                var targetUrl = supportFaqId.HasValue
-                    ? $"/Agent/AgentDashboard?ticketId={supportFaqId.Value}"
-                    : "/Agent/AgentDashboard";
+                var isEvaluationNotification = string.Equals(item.Category, "QaEvaluation", StringComparison.OrdinalIgnoreCase);
+                var qaEvaluationTemplateId = isEvaluationNotification && item.OrderId.HasValue && knownTemplateIds.Contains(item.OrderId.Value)
+                    ? item.OrderId.Value
+                    : isEvaluationNotification ? latestTemplateId : null;
+                var opensEvaluationPopup = isEvaluationNotification && qaEvaluationTemplateId.HasValue;
+                var targetUrl = opensEvaluationPopup
+                    ? string.Empty
+                    : supportFaqId.HasValue
+                        ? $"/Agent/AgentDashboard?ticketId={supportFaqId.Value}"
+                        : "/Agent/AgentDashboard";
 
                 return new AgentNotificationItem(
                     item.NotificationId,
@@ -88,7 +103,9 @@ public sealed class AgentController : Controller
                     item.Category,
                     item.CreatedAt.ToLocalTime().ToString("MMM dd, yyyy hh:mm tt"),
                     supportFaqId,
-                    targetUrl);
+                    targetUrl,
+                    qaEvaluationTemplateId,
+                    opensEvaluationPopup);
             })
             .ToList();
 
@@ -106,8 +123,7 @@ public sealed class AgentController : Controller
 
         var notification = await _dbContext.Notifications
             .FirstOrDefaultAsync(item => item.NotificationId == notificationId
-                && item.RecipientId == agentUserId.Value
-                && item.Category == "QAScore", cancellationToken);
+                && item.RecipientId == agentUserId.Value, cancellationToken);
 
         if (notification is null)
         {
@@ -134,7 +150,6 @@ public sealed class AgentController : Controller
 
         var notifications = await _dbContext.Notifications
             .Where(item => item.RecipientId == agentUserId.Value
-                && item.Category == "QAScore"
                 && !item.IsRead)
             .ToListAsync(cancellationToken);
 
@@ -149,6 +164,88 @@ public sealed class AgentController : Controller
         }
 
         return Ok(new { success = true, count = notifications.Count });
+    }
+
+    [HttpGet("/Agent/api/notifications/{notificationId:int}/details")]
+    public async Task<IActionResult> NotificationDetails(int notificationId, CancellationToken cancellationToken)
+    {
+        var agentUserId = HttpContext.Session.GetInt32("UserId");
+        if (!agentUserId.HasValue || agentUserId.Value <= 0)
+        {
+            return Unauthorized();
+        }
+
+        var notification = await _dbContext.Notifications
+            .AsNoTracking()
+            .FirstOrDefaultAsync(item => item.NotificationId == notificationId
+                && item.RecipientId == agentUserId.Value
+                && item.Category == "QaEvaluation", cancellationToken);
+
+        if (notification is null)
+        {
+            return NotFound();
+        }
+
+        var templateIds = await _dbContext.QaEvaluationCategories
+            .AsNoTracking()
+            .Select(item => item.QaEvaluationTemplateId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        var knownTemplateIds = templateIds.ToHashSet();
+        var templateId = notification.OrderId.HasValue && knownTemplateIds.Contains(notification.OrderId.Value)
+            ? notification.OrderId.Value
+            : templateIds.Count == 0 ? (int?)null : templateIds.Max();
+
+        var categories = templateId.HasValue
+            ? await _dbContext.QaEvaluationCategories
+                .AsNoTracking()
+                .Where(item => item.QaEvaluationTemplateId == templateId.Value)
+                .OrderBy(item => item.DisplayOrder)
+                .ThenBy(item => item.QaEvaluationCategoryId)
+                .ToListAsync(cancellationToken)
+            : new List<Models.QA.QaEvaluationCategory>();
+
+        var categoryIds = categories
+            .Select(item => item.QaEvaluationCategoryId)
+            .ToArray();
+
+        var questions = categoryIds.Length == 0
+            ? new List<Models.QA.QaEvaluationQuestion>()
+            : await _dbContext.QaEvaluationQuestions
+                .AsNoTracking()
+                .Where(item => categoryIds.Contains(item.QaEvaluationCategoryId))
+                .OrderBy(item => item.DisplayOrder)
+                .ThenBy(item => item.QaEvaluationQuestionId)
+                .ToListAsync(cancellationToken);
+
+        var questionsByCategoryId = questions
+            .GroupBy(item => item.QaEvaluationCategoryId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<Models.QA.QaEvaluationQuestion>)group.ToList());
+
+        var payload = new AgentNotificationEvaluationDetail(
+            notification.NotificationId,
+            notification.Message,
+            templateId,
+            categories
+                .Select(category =>
+                {
+                    questionsByCategoryId.TryGetValue(category.QaEvaluationCategoryId, out var categoryQuestions);
+                    return new AgentNotificationEvaluationCategory(
+                        category.QaEvaluationCategoryId,
+                        category.Name,
+                        Math.Round((double)category.WeightPercent, 1),
+                        category.DisplayOrder,
+                        (categoryQuestions ?? Array.Empty<Models.QA.QaEvaluationQuestion>())
+                            .Select(question => new AgentNotificationEvaluationQuestion(
+                                question.QaEvaluationQuestionId,
+                                question.QuestionKey,
+                                question.Prompt,
+                                question.DisplayOrder))
+                            .ToList());
+                })
+                .ToList());
+
+        return Json(payload);
     }
 
     [HttpGet("/Agent/api/dashboard")]
@@ -316,9 +413,27 @@ public sealed class AgentController : Controller
                 </div>
             </div>
 
+            <div id="agent-eval-modal" class="agent-eval-modal-overlay" aria-hidden="true">
+                <div class="agent-eval-modal-card" role="dialog" aria-modal="true" aria-labelledby="agent-eval-modal-title">
+                    <button class="agent-eval-modal-close" id="agent-eval-modal-close" type="button" aria-label="Close evaluation update">&times;</button>
+                    <div class="agent-eval-modal-head">
+                        <div>
+                            <div class="agent-eval-modal-kicker">QA Evaluation Update</div>
+                            <h3 id="agent-eval-modal-title">Evaluation changes</h3>
+                        </div>
+                        <div class="agent-eval-modal-template" id="agent-eval-modal-template">Template</div>
+                    </div>
+                    <div class="agent-eval-modal-message" id="agent-eval-modal-message">Loading evaluation details...</div>
+                    <div class="agent-eval-modal-body" id="agent-eval-modal-body">
+                        <div class="agent-eval-modal-empty">Loading evaluation details...</div>
+                    </div>
+                </div>
+            </div>
+
             <script>
                 const agentNotifEndpoint = '/Agent/api/notifications';
                 const agentNotifReadAllEndpoint = '/Agent/api/notifications/read-all';
+                const agentNotifDetailEndpointBase = '/Agent/api/notifications/';
                 const agentNotifRefreshIntervalMs = 5000;
                 const agentNotifPreviewDurationMs = 3000;
                 let agentNotifRefreshTimerId = 0;
@@ -389,6 +504,74 @@ public sealed class AgentController : Controller
                         .replace(/'/g, '&#39;');
                 }
 
+                function renderEvaluationNotificationDetail(detail) {
+                    var body = document.getElementById('agent-eval-modal-body');
+                    var message = document.getElementById('agent-eval-modal-message');
+                    var template = document.getElementById('agent-eval-modal-template');
+                    if (!body || !message || !template) return;
+
+                    message.textContent = detail && detail.message ? detail.message : 'Evaluation changes loaded from the database.';
+                    template.textContent = detail && detail.qaEvaluationTemplateId
+                        ? 'Template #' + detail.qaEvaluationTemplateId
+                        : 'Current template';
+
+                    var categories = detail && Array.isArray(detail.categories) ? detail.categories : [];
+                    if (!categories.length) {
+                        body.innerHTML = '<div class="agent-eval-modal-empty">No evaluation categories or questions were found for this update.</div>';
+                        return;
+                    }
+
+                    body.innerHTML = categories.map(function (category) {
+                        var questions = Array.isArray(category.questions) ? category.questions : [];
+                        var questionHtml = questions.length
+                            ? questions.map(function (question) {
+                                return `
+                                    <div class="agent-eval-question-row">
+                                        <div class="agent-eval-question-prompt">${escapeHtml(question.prompt || '')}</div>
+                                    </div>
+                                `;
+                            }).join('')
+                            : '<div class="agent-eval-modal-empty agent-eval-modal-empty-inline">No questions in this category.</div>';
+
+                        return `
+                            <section class="agent-eval-category-card">
+                                <div class="agent-eval-category-head">
+                                    <div class="agent-eval-category-title">${escapeHtml(category.name || 'Category')}</div>
+                                    <div class="agent-eval-category-weight">${escapeHtml((Number(category.weightPercent || 0)).toFixed(0))}%</div>
+                                </div>
+                                <div class="agent-eval-question-list">${questionHtml}</div>
+                            </section>
+                        `;
+                    }).join('');
+                }
+
+                function openEvaluationNotificationModal(detail) {
+                    var modal = document.getElementById('agent-eval-modal');
+                    if (!modal) return;
+                    renderEvaluationNotificationDetail(detail);
+                    modal.classList.add('is-open');
+                    modal.setAttribute('aria-hidden', 'false');
+                }
+
+                function closeEvaluationNotificationModal() {
+                    var modal = document.getElementById('agent-eval-modal');
+                    if (!modal) return;
+                    modal.classList.remove('is-open');
+                    modal.setAttribute('aria-hidden', 'true');
+                }
+
+                async function loadEvaluationNotificationDetail(notificationId) {
+                    var response = await fetch(agentNotifDetailEndpointBase + notificationId + '/details', {
+                        headers: { 'Accept': 'application/json' }
+                    });
+
+                    if (!response.ok) {
+                        throw new Error('Notification detail request failed with status ' + response.status);
+                    }
+
+                    return response.json();
+                }
+
                 async function loadAgentNotifications() {
                     var list = document.getElementById('agent-notif-list');
                     var dot = document.getElementById('agent-notif-dot');
@@ -413,7 +596,7 @@ public sealed class AgentController : Controller
                             && notificationItems.some(function (item) { return !knownAgentNotificationIds.has(item.notificationId); });
 
                         if (notificationItems.length === 0) {
-                            list.innerHTML = '<div class="agent-notif-empty">No QA score notifications.</div>';
+                            list.innerHTML = '<div class="agent-notif-empty">No notifications.</div>';
                             if (dot) dot.hidden = true;
                             if (markAllButton) markAllButton.disabled = true;
                             knownAgentNotificationIds = currentNotificationIds;
@@ -423,9 +606,9 @@ public sealed class AgentController : Controller
 
                         list.innerHTML = notificationItems.map(function (item) {
                             return `
-                                <a class="agent-notif-item${item.isRead ? '' : ' unread'}" data-notification-id="${item.notificationId}" href="${escapeHtml(item.targetUrl || '/Agent/AgentDashboard')}">
+                                <a class="agent-notif-item${item.isRead ? '' : ' unread'}" data-notification-id="${item.notificationId}" data-opens-evaluation-popup="${item.opensEvaluationPopup ? 'true' : 'false'}" href="${escapeHtml(item.targetUrl || '/Agent/AgentDashboard')}">
                                     <div class="agent-notif-body">
-                                        <div class="agent-notif-category">${escapeHtml(item.category || 'QAScore')}</div>
+                                        <div class="agent-notif-category">${escapeHtml(item.category || 'Notification')}</div>
                                         <div class="agent-notif-text">${escapeHtml(item.message)}</div>
                                         <div class="agent-notif-time">${escapeHtml(item.createdAtLabel)}</div>
                                     </div>
@@ -507,6 +690,8 @@ public sealed class AgentController : Controller
                     const notifButton = document.getElementById('agent-notif-btn');
                     const notifList = document.getElementById('agent-notif-list');
                     const notifReadAllButton = document.getElementById('agent-notif-read-all');
+                    const evalModal = document.getElementById('agent-eval-modal');
+                    const evalModalClose = document.getElementById('agent-eval-modal-close');
 
                     if (sidebar && trigger) {
                         let hideTimeout;
@@ -549,19 +734,26 @@ public sealed class AgentController : Controller
                             if (!link) return;
 
                             var notificationId = link.getAttribute('data-notification-id');
-                            if (!notificationId || !link.classList.contains('unread')) {
-                                return;
-                            }
-
                             event.preventDefault();
 
                             try {
-                                await postNotificationAction('/Agent/api/notifications/' + notificationId + '/read');
-                                link.classList.remove('unread');
-                                await loadAgentNotifications();
+                                if (notificationId && link.classList.contains('unread')) {
+                                    await postNotificationAction('/Agent/api/notifications/' + notificationId + '/read');
+                                    link.classList.remove('unread');
+                                    await loadAgentNotifications();
+                                }
+
+                                if (link.getAttribute('data-opens-evaluation-popup') === 'true' && notificationId) {
+                                    var detail = await loadEvaluationNotificationDetail(notificationId);
+                                    formatNotifState(false);
+                                    openEvaluationNotificationModal(detail);
+                                    return;
+                                }
                             } catch (error) {
                                 console.error(error);
-                            } finally {
+                            }
+
+                            if (link.href) {
                                 window.location.href = link.href;
                             }
                         });
@@ -585,6 +777,18 @@ public sealed class AgentController : Controller
 
                     loadAgentNotifications();
                     startAgentNotificationAutoRefresh();
+
+                    if (evalModalClose) {
+                        evalModalClose.addEventListener('click', closeEvaluationNotificationModal);
+                    }
+
+                    if (evalModal) {
+                        evalModal.addEventListener('click', function (event) {
+                            if (event.target === evalModal) {
+                                closeEvaluationNotificationModal();
+                            }
+                        });
+                    }
                 });
 
                 window.addEventListener('focus', function () {
@@ -594,6 +798,12 @@ public sealed class AgentController : Controller
                 document.addEventListener('visibilitychange', function () {
                     if (!document.hidden) {
                         loadAgentNotifications();
+                    }
+                });
+
+                window.addEventListener('keydown', function (event) {
+                    if (event.key === 'Escape') {
+                        closeEvaluationNotificationModal();
                     }
                 });
             </script>

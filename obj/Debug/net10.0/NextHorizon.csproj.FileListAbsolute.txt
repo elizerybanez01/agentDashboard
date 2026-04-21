@@ -66,7 +66,6 @@ C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\rjsmrazor.dswa.c
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\rjsmcshtml.dswa.cache.json
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\scopedcss\bundle\NextHorizon.styles.css
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\compressed\awxl9kx1zp-{0}-3h1ys092wj-3h1ys092wj.gz
-C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\compressed\qblt273tzl-{0}-97ph7z1bz2-97ph7z1bz2.gz
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\compressed\d378fwkq1m-{0}-61n19gt1b8-61n19gt1b8.gz
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\compressed\xlwh9a8mq6-{0}-g0bh1blar0-g0bh1blar0.gz
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\staticwebassets.build.json
@@ -144,4 +143,5 @@ C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\bin\Debug\net10.0\build-verify-tem
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\bin\Debug\net10.0\build-verify-temp\NextHorizon.runtimeconfig.json
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\bin\Debug\net10.0\build-verify-temp\NextHorizon.staticwebassets.endpoints.json
 C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\bin\Debug\net10.0\build-verify-temp\NextHorizon.staticwebassets.runtime.json
-C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\compressed\8fdnlznz33-{0}-0andjkd6v2-0andjkd6v2.gz
+C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\compressed\8fdnlznz33-{0}-41lxbiodss-41lxbiodss.gz
+C:\Users\User\OneDrive\Desktop\AGENT DASHBORD\obj\Debug\net10.0\compressed\qblt273tzl-{0}-jdoa71edfk-jdoa71edfk.gz
